@@ -1,17 +1,25 @@
-# 驗證紀錄
+# Validation record
 
-日期：2026-10-31。以下避免把不同層級的證據混為一談。
+## Initial rollout (2026-10-31)
 
-| 驗證 | 結果與範圍 |
+| Check | Result and scope |
 | --- | --- |
-| `npm test`（macOS / Node 24.14.0） | 本機通過；涵蓋設定語義/回復/衝突、傳輸限制、壓縮位元組保留、無憑證日誌、安裝失敗交易及證據分類。最新數量以測試輸出為準 |
-| 新版 relay 真實 preflight | 官方 bundled CLI `0.166.0-alpha.5.1`、現有 ChatGPT 登入，觀測到本機 426、HTTP、預期回覆與 `turn.completed`；全域 config hash 未變 |
-| `scripts/service-smoke.mjs`（macOS） | 實際建立、啟動、健康檢查與移除一個唯一命名的測試 LaunchAgent，使用含空格/單引號/`&` 的暫存路徑。未改 Codex 設定，未使用帳戶 |
-| 原始私人工具的桌面實測 | 重啟後既有聊天 HTTP；使用者確認真實封存頁面恢復；原生 image generation 成功。此為同一方法的原始個案，非所有版本/平台認證 |
-| 新版完整 setup 的真實帳戶全域套用 | 未在已有有效 workaround 的電腦重新套用；安裝交易以隔離 fixtures 測試。朋友每台電腦 setup 強制做本機真實試跑 |
-| Windows 常駐服務與真實 Codex UI | 尚未實機驗證；不可把跨平台單元測試代替這一項 |
-| 長期穩定 / 所有功能 | 未證實 |
+| `npm test` on macOS with Node.js 24.14.0 | Passed local checks for configuration semantics, rollback conflicts, transport restrictions, compressed byte preservation, credential-free reporting, failed setup recovery, and evidence classification |
+| Live preflight against the repository relay | Bundled CLI `0.166.0-alpha.5.1` and an existing ChatGPT sign-in produced a local 426, a successful HTTP request, the expected reply, and `turn.completed`. The global configuration hash stayed the same |
+| `scripts/service-smoke.mjs` on macOS | Started, checked, and removed a uniquely named test LaunchAgent from temporary paths containing spaces, apostrophes, and ampersands. The test used no account and made no Codex configuration changes |
+| Original private relay in the desktop app | Confirmed HTTP in an existing chat after restart. The user verified the archive page, and native image generation completed |
+| Full setup using a live account and global configuration | Setup and rollback were exercised with isolated fixtures. The working legacy installation was preserved |
+| Windows service and Windows desktop | Live behavior was unverified |
+| Long-term stability and full feature coverage | Unverified |
 
-本機 OS 服務測試曾發現符號連結路徑令 entry-point 判斷失準，以及停止服務後立即檢查存在時間差。已分別修正為真實路徑比對與有界等待服務卸載，再完成啟動/停止試跑。
+The macOS service test surfaced two defects during the original rollout. The entry point needed to resolve symlinked paths, and teardown needed a bounded wait for service removal. Startup and teardown passed after those fixes.
 
-本 repo 不包含原始私人聊天、帳戶資料、完整診斷日誌或產生圖片。摘要不能讓第三方獨立重播私人個案，因此安裝器不依賴該宣稱放行，仍強制每台電腦自己的 preflight 與安裝後試跑。
+## Slow uploads (2026-12-12)
+
+Two affected turns recorded an empty HTTP 400 roughly five minutes after sending request bodies of about 40 MB after compression. The previous relay had a five-minute request receipt deadline and converted client errors to 400. Offline regression tests exercise slow request receipt through the HTTP parser, confirm completed SSE for requests above the former deadline, and verify that an expired upload returns 408 and releases its active request slot.
+
+A real-time loopback test sent the same 40,542,558-byte synthetic upload through the previous legacy and repository builds and through the updated repository build. Both previous builds returned an empty 400 at 300 seconds. The updated build forwarded the complete body byte-for-byte and returned HTTP 200 with `response.completed` at 317 seconds. The test used a local mock upstream.
+
+Both the locally patched legacy relay and the updated repository executable completed a live tool round trip with bundled CLI `0.177.1` on macOS. Those live checks used short requests. The original large desktop turn and live Windows desktop behavior remain unverified.
+
+Private chats, account files, raw diagnostics, and generated images remain local. Each installation requires its own preflight and post-install smoke test.

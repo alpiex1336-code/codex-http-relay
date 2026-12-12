@@ -1,12 +1,12 @@
-# 給 AI 助手的安裝與驗收流程
+# Installation and acceptance guide for agents
 
-目標：在適用的官方 Codex 安裝上，安全地試用本機 HTTP workaround。**不能保證未知的網路問題會消失。** 按順序完成以下階段，向使用者報告實際通過的層級。
+Use this procedure to test the HTTP/SSE workaround on a compatible official Codex installation. Describe the evidence collected at each stage.
 
-## 1. 檢查環境與授權
+## 1. Check authorization and environment
 
-確認使用者確實要求安裝；單純詢問原理不等於要求改設定。辨認 Windows 原生桌面或 macOS；不要在 WSL 內替 Windows App 安裝 Linux 路由。Node 24+、Git 與已登入的官方 Codex 為前提。缺少依賴時用官方來源與使用者允許的安裝方式；不可默默提權。
+Confirm the user requested installation before changing settings. Identify the native macOS or Windows desktop environment. Use a native Windows terminal for a Windows desktop app. Node.js 24 or later, Git, and an official Codex installation signed in with a ChatGPT account are required. Obtain missing dependencies from official sources using the user's permitted installation method.
 
-clone 到新資料夾，閱讀程式與本 repo 規則，執行：
+Clone into a separate directory, review the code and repository instructions, and run the following checks.
 
 ```sh
 npm ci --ignore-scripts
@@ -14,48 +14,46 @@ npm test
 node bin/codex-http-relay.mjs doctor
 ```
 
-`doctor` 會啟動短暫的官方 `app-server` 查詢有效設定、帳戶類型、capabilities 與封存清單；不做模型推論，不更改路由。Codex 自身可能產生日誌，不能把這描述為完全不碰磁碟。
+`doctor` starts the official `app-server` briefly to inspect effective settings, account type, capabilities, and archived threads. It makes no model requests and changes no routing settings. Codex may write its own logs.
 
-若 `applicable: false`，依 `reason` 停止依賴安裝，不能繞過。典型原因：已有代理、非 ChatGPT 登入、自訂 provider、profile 路由、不同 provider 的封存紀錄，或不能唯一確認桌面 CLI。先處理真正衝突；不要刪資料庫或改所有聊天的 provider。
+If `doctor` returns `applicable: false`, stop the installation and investigate the reported reason. Typical causes include existing routing, a different authentication mode, custom providers, profile overrides, archives under another provider, and ambiguous desktop CLI installations. Preserve the chat database and existing provider assignments.
 
-環境中出現 `OPENAI_BASE_URL`、API key、`CODEX_CLI_PATH`、`NODE_OPTIONS` 等需單獨審查；只檢查變數名稱，不輸出值。不要自動清除使用者設定。公司管理的要求無法被使用者設定安全覆寫時，停止安裝。
+Review relevant environment-variable names such as `OPENAI_BASE_URL`, `CODEX_CLI_PATH`, `NODE_OPTIONS`, and API-key variables without exposing their values. Preserve the user's settings. Stop if an organization requires a managed setting incompatible with the relay.
 
-## 2. 試跑、備份與安裝
+## 2. Run live checks and install
 
 ```sh
 node bin/codex-http-relay.mjs setup --live
 ```
 
-這一次命令已包含 preflight，通常不必再額外跑 `preflight --live`。`--live` 表示使用目前 ChatGPT 帳戶做兩次短文字試跑；沒有另外購買 API 額度。必要時 `--model MODEL_ID` 指定帳戶可用的 Codex 模型。
+Setup already includes preflight and uses the existing ChatGPT account for two short smoke tests. Use `--model MODEL_ID` if the account requires a specific supported model.
 
-程式依序：
+1. Start a temporary relay and run the bundled CLI. Verify the 426 response, the HTTP request, the expected reply, and `turn.completed`.
+2. Create a private runtime directory, back up the configuration, record the installation state, and use an available port.
+3. Start a user-level macOS LaunchAgent or Windows Scheduled Task and wait for health. Windows support is experimental. Respect OS policy if registration is blocked.
+4. Compare the provider, visible archived threads, and capabilities. Change only the two root-level routing settings.
+5. Start a fresh CLI without provider or endpoint overrides and run the second live check. Report success as `backend_verified_desktop_pending`.
 
-1. 暫存 relay + 實際 bundled CLI，驗證 426、HTTP 請求、正確短回覆與 `turn.completed`。
-2. 建立私人 runtime、原設定備份與 journal，使用全新未佔用連接埠。
-3. 建立 macOS 使用者 LaunchAgent 或 Windows 使用者 Scheduled Task，等待健康檢查。Windows 路徑仍屬實驗支援，若 OS 政策拒絕，不以管理員或 ExecutionPolicy Bypass 強行執行。
-4. 比較 provider、封存可見集合與 capability，再只修改兩個根層路由設定。
-5. 用**不帶 provider/端點覆寫**的新 CLI 做第二次真實試跑；成功只標為 `backend_verified_desktop_pending`。
+Setup restores routing and removes its service on ordinary failures. If later edits conflict with rollback, it preserves the service while the app may still depend on it and reports `recovery_required`. Consult the installation journal after a forced interruption.
 
-一般錯誤自動還原新設定與服務。如果後來的路由編輯阻止安全還原，會保留 relay 避免把目前仍指向它的 App 斷開，並標記 `recovery_required`。操作被強制終止不保證自動復原，依 journal 處理。
+## 3. Restart the desktop app
 
-## 3. 必須重啟桌面
+Have the user save work and fully quit and reopen the Codex or ChatGPT Work app they actually use. If the app hosts the current assistant session, explain that backend checks passed and desktop verification is pending. Leave the repository path and the next command available for the follow-up.
 
-讓使用者先儲存工作並完全退出、重開正在用的 Codex/ChatGPT Work App。若助手就在那個 App 執行，交接時清楚說明：後端已通過，桌面尚未驗證；保留本 repo 路徑與下一條命令。不可偷偷 force quit。
+After the restart, identify the running version and execute `status` and `verify --live`. Resolve the bundled CLI path again if the app was updated.
 
-重開後辨認實際版本，執行 `status`、`verify --live`。若升級造成 bundled CLI 路徑變動，重新確認路徑，不直接使用舊 binary。
+## 4. Verify desktop behavior
 
-## 4. 桌面驗收
+Complete a short reply in the original affected chat. Where permitted, use `desktop-evidence --thread-id UUID --since ISO_TIMESTAMP` to look for local Responses HTTP 200 activity and known failure signals after the restart. An unsupported log format means the result is unknown. Keep raw evidence private.
 
-在原本發生問題的既有聊天做一個簡短回覆，且觀察完整完成。若能合法讀本機日誌，可使用 `desktop-evidence --thread-id UUID --since ISO_TIMESTAMP` 檢查該聊天在重啟後是否出現本機 Responses HTTP 200，以及已知的失敗訊號。該工具不輸出 raw logs，格式不支援時要標為未知。
+Open the actual archive page and confirm the expected threads are accessible. Backend counts are supplementary evidence. If the available computer-use tools cannot control the Codex window, have the user check the UI.
 
-打開真正的封存頁面並確認原本聊天仍可用。內建清單工具或後端數量只是額外證據；不能代替 UI。若電腦操作工具禁止控制 Codex 自己的視窗，請使用者確認，不可用其他方式繞過限制。
+If the user relies on native image generation, make a small image through the app's native tool. Mark optional features that were not exercised as untested.
 
-使用者依賴生圖時，透過 App 的原生 image-generation 工具做一張簡單測試圖。不要使用付費 API key 替代原生工具來聲稱原功能正常。使用者不需要的功能可標為未測，不必全做。
+Keep the workaround only after the required desktop checks pass. If functionality regresses, run `rollback`, have the user restart the app, and remove the service after the restart.
 
-沒有問題才保留 workaround。若有功能退化，先執行 `rollback`、請使用者重啟、再移除服務。`verify` 或日誌計數不會自動將 UI 標成成功。
+## 5. Report the result
 
-## 5. 最終報告
+Report the platform and versions, installation status, live smoke-test results, whether the app restarted, and the available evidence for existing chats, the archive, and native image generation. Include the rollback command. Scope results to the checks performed.
 
-說明：平台/版本、安裝是否完成、真實試跑結果、桌面是否已重啟、既有聊天/封存/生圖各自的證據，以及還原命令。不要宣稱「所有方面已驗證」「從此不再重連」。若只有後端驗證，明確指出還差甚麼。
-
-不用上傳個人證據到 GitHub；分享摘要即可。未經使用者要求不發 issue、不傳送訊息、不修改其他專案。
+Keep personal evidence local and share a sanitized summary. Obtain authorization before creating an issue, sending a message, or modifying another project.

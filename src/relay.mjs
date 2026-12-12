@@ -5,6 +5,9 @@ import {fileURLToPath} from 'node:url';
 import {realpathSync} from 'node:fs';
 
 const PREFIX = '/backend-api/codex';
+const UPLOAD_TIMEOUT_MS = 900_000;
+const HEADER_TIMEOUT_MS = 30_000;
+const UPSTREAM_IDLE_TIMEOUT_MS = 900_000;
 const HOP = new Set(['connection','keep-alive','proxy-authenticate','proxy-authorization','te','trailer','transfer-encoding','upgrade','host']);
 function cleanHeaders(headers) {
   const blocked = new Set([...HOP, ...String(headers.connection ?? '').split(',').map(x => x.trim().toLowerCase())]);
@@ -34,7 +37,12 @@ export function createRelay({request = https.request, instanceId = 'test', repor
   const admit = req => req.socket.remoteAddress === '127.0.0.1'
     && req.headers.host === `127.0.0.1:${server.address()?.port}` && !req.headers.origin;
   const authorized = req => /^Bearer \S+$/.test(req.headers.authorization ?? '');
-  const server = http.createServer((req, res) => {
+  // Upstream backpressure can slow delivery of large HTTP request bodies.
+  // Node reports expired uploads as 408 through its default client error handler.
+  const server = http.createServer({
+    requestTimeout: UPLOAD_TIMEOUT_MS,
+    headersTimeout: HEADER_TIMEOUT_MS,
+  }, (req, res) => {
     if (!admit(req)) return reply(res, 403, {error:'loopback clients only'});
     if (req.url === '/health' && req.method === 'GET') return reply(res, 200, {service:'codex-http-relay',version:1,instanceId,...metrics});
     if (!['GET','POST'].includes(req.method) || !validPath(req.url)) return reply(res, 404, {error:'unsupported route'});
@@ -64,7 +72,7 @@ export function createRelay({request = https.request, instanceId = 'test', repor
         incoming.pipe(res); // Includes compressed SSE, unchanged; never parse or buffer it.
       });
       upstream.once('error', failed);
-      upstream.setTimeout(900_000, () => upstream.destroy(new Error('idle timeout')));
+      upstream.setTimeout(UPSTREAM_IDLE_TIMEOUT_MS, () => upstream.destroy(new Error('idle timeout')));
       req.once('aborted', () => upstream.destroy());
       req.once('error', () => upstream.destroy());
       res.once('close', () => { if (!res.writableFinished) { finish('client_cancelled'); upstream.destroy(); } });
@@ -78,8 +86,6 @@ export function createRelay({request = https.request, instanceId = 'test', repor
     endSocket(socket,'426 Upgrade Required');
   });
   server.on('connect', (_req, socket) => endSocket(socket,'405 Method Not Allowed'));
-  server.on('clientError', (_error, socket) => endSocket(socket,'400 Bad Request'));
-  server.requestTimeout = 300_000; server.headersTimeout = 30_000;
   return {server, metrics};
 }
 

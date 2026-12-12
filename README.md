@@ -1,50 +1,49 @@
 # Codex HTTP Relay
 
-讓特定的 Codex WebSocket 重連問題改走 HTTP/SSE 的本機轉接工具。保留內建 `openai` provider，包含相容性檢查、設定備份、使用者常駐服務、真實服務試跑與還原。
+A local HTTP/SSE fallback for a specific WebSocket reconnection problem in the official Codex client. It preserves the built-in `openai` provider and includes compatibility checks, a live smoke test, a user-level service, configuration backup, and rollback.
 
-**這是非官方 workaround，並非「所有 Reconnecting 都能修好」的保證。** 它避開遠端 Responses WebSocket 路徑；HTTP 仍可能遇到斷網、401、429、服務中斷或逾時。適用於使用 ChatGPT 帳戶登入的官方 Codex；API key、自訂 provider 與複雜路由設定會停止自動安裝。
+The relay is an independent workaround for Codex installations signed in with a ChatGPT account. HTTP remains subject to network interruptions, authentication failures, rate limits, and timeouts. The installer stops when it detects API-key authentication, a custom provider, or conflicting routing.
 
-## 直接交給 AI 助手
+## Install with an AI assistant
 
-複製這段給有本機檔案與終端機操作能力的 AI 助手：
+Copy the following request into an assistant with access to your terminal and local files.
 
-> 請將 https://github.com/alpiex1336-code/codex-http-relay clone 到新的獨立資料夾，先閱讀 AGENTS.md 和 INSTALL_FOR_AGENTS.md，再檢查我的 Codex WebSocket 重連問題是否適用此 workaround。若適用，執行測試與包含真實帳戶試跑的安裝，失敗就安全還原。保留原本 provider 與聊天紀錄，不要替換官方 App。只有實際需要我重啟 App、登入、選擇多個安裝版本或處理不可自動判定的衝突時才停下說明。不要把 CLI 通過當成既有桌面聊天已修好，也不要承諾永久不會斷線。
+> Clone https://github.com/alpiex1336-code/codex-http-relay into a separate directory and read AGENTS.md and INSTALL_FOR_AGENTS.md. Check whether the workaround applies to my Codex WebSocket reconnection problem. If it applies, run the tests and install it with the live smoke checks. Roll back if the checks fail. Keep the official app, built-in provider, and chat history intact. Ask me to act when you need me to restart the app, sign in, identify the active installation, or resolve a conflict you cannot determine. Report the CLI and desktop results separately.
 
-AI 可以完成檢查、安裝、後端試跑與一般失敗還原。**App 必須重啟才能載入設定；若助手正在該 App 裡工作，應由使用者在工作儲存後重啟，再繼續驗收。** 這是實際邊界，不能用「一鍵」字眼隱藏。
+The assistant can run the checks, install the service, and roll back common failures. Save your work before restarting the desktop app. A restart is required for the app to read its new configuration.
 
-## 原理
+## How it works
 
 ```text
-官方 Codex（provider 仍為 openai）
-    │ 嘗試 WebSocket
+Official Codex client (built-in openai provider)
+    │ Attempts a Responses WebSocket connection
     ▼
-127.0.0.1 本機 relay 回傳 426
-    │ 官方客戶端採用既有 HTTP fallback
+Local relay at 127.0.0.1 returns HTTP 426
+    │ Codex falls back to HTTP
     ▼
-HTTP/SSE → 本機 relay → 經憑證驗證的 HTTPS → chatgpt.com
+HTTP/SSE → local relay → certificate-verified HTTPS → chatgpt.com
 ```
 
-[`openai_base_url`](https://learn.chatgpt.com/docs/config-file/config-reference) 是內建 provider 的端點覆寫設定。426 fallback 可在[官方客戶端原始碼](https://github.com/openai/codex/blob/main/codex-rs/core/src/client.rs)查到；**每台電腦仍須用其實際安裝版本通過試跑**，不能只依賴 `main` 分支的行為。
+The built-in provider accepts an endpoint override through [`openai_base_url`](https://learn.chatgpt.com/docs/config-file/config-reference). The [official client source](https://github.com/openai/codex/blob/main/codex-rs/core/src/client.rs) implements the 426 fallback. The live checks verify that it works with the CLI actually bundled with your desktop app.
 
-保留 provider 身分，是為了避免自訂別名造成既有聊天沿用舊 provider，以及預設清單按 provider 篩選的問題。這些現象有[既有聊天回報](https://github.com/openai/codex/issues/29156)與[歷史清單回報](https://github.com/openai/codex/issues/24648)；這不是修補封存頁面的程式碼，也不會自動修復其他原因造成的空白清單。
+Keeping the built-in provider ID preserves the provider routing used by existing chats and history filters. See the Codex reports on [existing chat routing](https://github.com/openai/codex/issues/29156) and [history filtering](https://github.com/openai/codex/issues/24648) for the behavior this is designed to avoid.
 
-## 支援與驗證範圍
+## Compatibility
 
-| 項目 | 狀態 |
+| Environment | Support and evidence |
 | --- | --- |
-| macOS + Node 24.14.0 | 本機離線測試、實際 LaunchAgent 啟動/停止、新版 relay 真實 HTTP 試跑通過 |
-| 原始 macOS 個案 | 官方 CLI `0.166.0-alpha.5.1`；桌面重啟後既有聊天 HTTP、封存頁面及原生生圖已個別驗證 |
-| 本 repo 完整安裝器 | 隔離設定的交易/失敗還原測試；未覆寫原個案正在使用的舊安裝器 |
-| Windows | 提供使用者 Scheduled Task 安裝路徑；**尚無真實 Windows Codex 桌面驗證，屬實驗支援** |
-| GitHub Actions | macOS / Windows / Linux 的離線測試；綠燈不代表真實帳戶、桌面或登入啟動已驗證 |
-| Linux | 可跑離線測試；暫不提供自動常駐安裝 |
-| 長期穩定、全部功能、未來版本 | 未證實；App 或 Node 更新後應重新驗證 |
+| macOS with Node.js 24.14.0 | Offline tests, a LaunchAgent smoke test, and a live CLI smoke test |
+| Original macOS case | Existing chat over HTTP, archive UI, and native image generation were checked separately after a desktop restart with bundled CLI `0.166.0-alpha.5.1` |
+| Full installer | Setup and rollback tested with isolated configuration fixtures |
+| Native Windows | Experimental user-level Scheduled Task setup. Live Windows desktop behavior remains unverified |
+| Linux | Offline tests only. Automated service installation is unavailable |
+| GitHub Actions | Offline checks on macOS, Windows, and Linux |
 
-詳見 [COMPATIBILITY.md](docs/COMPATIBILITY.md) 與 [驗證紀錄](docs/VALIDATION.md)。
+See the [compatibility notes](docs/COMPATIBILITY.md) and [validation record](docs/VALIDATION.md). Rerun verification after updating the app or Node.js.
 
-## 手動操作
+## Install manually
 
-先安裝官方 [Node.js LTS](https://nodejs.org/en/download)（24 或以上）與 Git，並在官方 Codex 桌面程式登入 ChatGPT 帳戶。工具不會替你安裝其他 App、取得新憑證或要求額外 API key。
+Install [Node.js LTS](https://nodejs.org/en/download) version 24 or later and Git. Sign in with your ChatGPT account in the official desktop app.
 
 ```sh
 git clone https://github.com/alpiex1336-code/codex-http-relay.git
@@ -55,51 +54,49 @@ node bin/codex-http-relay.mjs doctor
 node bin/codex-http-relay.mjs setup --live
 ```
 
-PowerShell 可用同樣的逐行命令。`doctor` 必須顯示 `applicable: true`；否則先處理它指出的原因。`setup --live` 會使用現有帳戶做兩次短文字試跑，消耗少量正常使用額度。任何一次失敗都不能略過。未明確授權安裝的使用者應先用 `doctor`。
+The same commands work in PowerShell. Proceed with setup only if `doctor` returns `applicable: true`. Setup runs two short requests under your existing ChatGPT account, using a small amount of your regular usage allowance. Both must succeed.
 
-找不到唯一桌面 CLI 時，將 **App 實際使用的 bundled executable** 傳給 `--codex-bin "完整路徑"`。不要拿另一個 PATH CLI 的通過結果代替桌面版本。需要指定帳戶可用的模型時使用 `--model MODEL_ID`。使用非預設設定資料夾時，每個命令都傳同一個 `--codex-home "完整路徑"`。
+If multiple CLI installations are present, pass the executable bundled with the desktop app using `--codex-bin "FULL_PATH"`. Use `--model MODEL_ID` if you need to select a model available to your account. If you use a custom Codex configuration directory, pass the same `--codex-home "FULL_PATH"` to every management command.
 
-成功安裝只會輸出 `backend_verified_desktop_pending`。儲存工作並完全退出、重開桌面 App 後：
+A successful install reports `backend_verified_desktop_pending`. Save your work, quit and reopen the desktop app, then run these checks.
 
 ```sh
 node bin/codex-http-relay.mjs status
 node bin/codex-http-relay.mjs verify --live
 ```
 
-再讓原本出問題的既有聊天完成一個簡短回覆、打開封存頁面；若平常使用生圖，透過 App 原生工具做一次最小生圖測試。`capabilities.imageGeneration: true` 只代表旗標，不等於已生成圖片。
+Complete a short reply in the affected chat and open the archive page to check its contents. If you use native image generation, generate a small test image inside the app. `capabilities.imageGeneration: true` confirms the capability flag. A generated image verifies the feature itself.
 
-可選的本機日誌佐證：
+An optional command checks bounded local logs for route activity. Substitute your thread ID and a UTC time after restarting. It reports counts and supports only known log formats.
 
 ```sh
 node bin/codex-http-relay.mjs desktop-evidence --thread-id CHAT_UUID --since 2026-10-31T10:00:00Z
 ```
 
-請換成自己的聊天 UUID 與重啟之後的 UTC 時間。這個命令只讀取有界的本機紀錄並輸出計數，不輸出對話、header 或聊天 ID；不證明 UI、所有網路連線或未來穩定性。新版日誌格式可能不支援。
+## Roll back and uninstall
 
-## 還原與移除
-
-若使用中發現相容性問題，先還原設定，暫時保留服務，讓尚未重啟的 App 仍能完成工作：
+If you encounter a compatibility problem, restore the routing settings while keeping the relay available to app processes that still have the old settings loaded.
 
 ```sh
 node bin/codex-http-relay.mjs rollback
 ```
 
-再重啟桌面 App，確認已回到原設定後移除服務：
+Restart the desktop app, confirm the original routing is active, and then remove the service.
 
 ```sh
 node bin/codex-http-relay.mjs uninstall
 ```
 
-`uninstall` 也會嘗試還原設定；使用前應先關閉仍在用代理的 App。私人備份會保留在帶有 `.removed-UUID` 的資料夾，方便人工查核；不會送到 GitHub。若要再次安裝，可在移除後重新執行 `setup --live`。
+`uninstall` also attempts to restore the settings. Close apps still using the relay before running it directly. The tool retains private backups in a local directory with a `.removed-UUID` suffix. Run `setup --live` again if you later choose to reinstall.
 
-還原會保護無關的後續設定變更；若管理區塊遭修改、備份有衝突或服務無法安全移除，工具會保留資料並回報 `recovery_required`，不會以覆蓋檔案來偽裝成功。強制終止安裝程式或電腦斷電後可能需要手動恢復；請見[故障處理](docs/TROUBLESHOOTING.md)。
+Rollback preserves unrelated edits. If the managed configuration changed, the backup conflicts, or the service cannot be safely removed, the tool preserves its data and reports `recovery_required`. See [troubleshooting](docs/TROUBLESHOOTING.md) for interrupted installs, conflicting settings, and slow uploads.
 
-## 安全與維護
+## Security and maintenance
 
-relay 只監聽 `127.0.0.1`，上游固定為 `https://chatgpt.com`；驗證 TLS，不跟隨 redirect，也不自行重送 POST。它會在記憶體處理 Codex 提供的認證 header 與對話串流，**因此它仍是需要信任的本機程式**。同機惡意程式不在它的防護範圍。
+The relay listens on `127.0.0.1` and uses certificate-verified HTTPS to reach `chatgpt.com`. It handles authorization headers and conversation streams in memory, so review it before trusting it. It forwards upstream redirects and status codes to Codex and leaves POST retries to the client.
 
-認證檔、聊天資料庫、App 二進位檔不需要修改。設定備份可能包含你原本設定內的秘密，必須留在私人 runtime 目錄。請勿貼出完整備份或日誌。完整邊界請讀 [SECURITY.md](SECURITY.md)。
+The official app, login files, and chat databases remain untouched. Keep configuration backups and raw logs private. See the [security policy](SECURITY.md) for the full scope.
 
-本工具沒有自動更新或背景遙測。常駐服務綁定安裝時的 Node 路徑；移除該 Node 版本前應先還原並重新安裝 relay。App 更新後請重跑驗證；若官方提供並驗證可用的關閉 WebSocket 設定，應優先採用官方方案。
+The relay has no automatic updates or background telemetry. The service uses the Node.js path selected during installation. Roll back and reinstall before removing that Node.js version. Prefer a verified official HTTP-only option if one becomes available for your version.
 
-MIT License。這是獨立實作，不是 OpenAI 官方產品，也沒有安裝或打包其他人的 Codex fork。工程依據與相依套件列於 [SOURCES.md](docs/SOURCES.md)。
+MIT License. See the [engineering references](docs/SOURCES.md) for dependencies and upstream behavior.
